@@ -1,0 +1,36 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    paths: ["static/app.html", ".github/workflows/apk.yml"]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build debug APK
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          API_URL="${API_URL%/}"
+          test -n "$API_URL" || { echo "Set the API_URL repository variable first"; exit 1; }
+          mkdir shell && cd shell
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/share@6 @capacitor/filesystem@6
+          mkdir www
+          sed "s|window.API_BASE=''|window.API_BASE='$API_URL'|" ../static/app.html > www/index.html
+          npx cap init PrivPrint com.privprint.app --web-dir=www
+          npx cap add android
+          npx cap sync android
+          cd android && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privprint-apk
+          path: shell/android/app/build/outputs/apk/debug/app-debug.apk
