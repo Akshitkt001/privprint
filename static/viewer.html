@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Secure Print</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;font:15px system-ui,sans-serif;background:#0d0f14;color:#e8eaf0;-webkit-user-select:none;user-select:none}
+#bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#161a22}
+button,select,input{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #333;background:#1f2430;color:inherit}
+#go{background:#2563eb;border-color:#2563eb;font-weight:600}
+#stage{display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px}
+canvas{max-width:100%;height:auto;filter:blur(22px);background:#fff}
+body.dark canvas{visibility:hidden}
+#msg,#gate{padding:40px;text-align:center}
+@media print{
+ @page{margin:8mm}
+ body{background:#fff}
+ #bar,#msg,#gate{display:none}
+ #stage{display:block;padding:0}
+ canvas{filter:none!important;visibility:visible!important;width:100%;page-break-after:always}
+ body.bw canvas{filter:grayscale(1) contrast(1.3)!important}
+ body.two canvas{width:62%;display:block;margin:0 auto 8mm;page-break-after:avoid}
+}
+</style></head><body>
+<div id="bar" hidden>
+ <button id="go">Click to Print Now</button>
+ <select id="lay"><option value="">Full page</option><option value="two">ID front and back on 1 sheet</option></select>
+ <select id="col"><option value="">Colour</option><option value="bw">Black and white</option></select>
+ <span id="tm"></span>
+</div>
+<div id="gate" hidden>
+ <p>Enter the live code from the sender's PrivPrint app</p>
+ <input id="code" inputmode="numeric" autocomplete="off" maxlength="8">
+ <button id="unlock">Unlock</button>
+ <p id="gerr"></p>
+</div>
+<div id="msg">Opening securely...</div>
+<div id="stage"></div>
+<script>
+const did=location.pathname.split('/').pop(),pt=location.hash.slice(1);
+const $=id=>document.getElementById(id);
+let sid,left,timer;
+const msg=t=>{$('msg').textContent=t;$('msg').hidden=false};
+function wipe(t){clearInterval(timer);$('stage').innerHTML='';$('bar').hidden=true;sid=null;msg(t)}
+
+async function start(code){
+ const r=await fetch(`/api/docs/${did}/open`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ptok:pt,code:code||''})});
+ if(r.status==403){$('msg').hidden=true;$('gate').hidden=false;$('gerr').textContent=code?'Wrong or expired code':'';return}
+ if(!r.ok)return msg('This document has expired or was revoked.');
+ const j=await r.json();sid=j.sid;left=j.left;
+ $('gate').hidden=true;$('msg').hidden=true;$('bar').hidden=false;
+ const mark=`${j.mode=='official'?'OFFICIAL SUBMISSION   ':''}${j.ip}   ${j.ts}   ${sid.slice(0,8)}`;
+ for(let i=0;i<j.pages;i++){
+  const b=await (await fetch(`/api/s/${sid}/p/${i}`,{cache:'no-store'})).blob();
+  const bmp=await createImageBitmap(b),c=document.createElement('canvas');
+  c.width=bmp.width;c.height=bmp.height;
+  const x=c.getContext('2d');x.drawImage(bmp,0,0);bmp.close();
+  x.save();x.rotate(-Math.PI/6);x.fillStyle='rgba(90,90,90,.22)';x.font=`${c.width/32}px sans-serif`;
+  for(let y=-c.height;y<c.height*2;y+=c.width/6)for(let z=-c.width;z<c.width*2;z+=c.width/1.1)x.fillText(mark,z,y);
+  x.restore();$('stage').append(c)
+ }
+ if(left>0)timer=setInterval(()=>{
+  left--;$('tm').textContent=left>0?`Expires in ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`:'';
+  if(left<=0)wipe('Time is up. This document has been destroyed.')
+ },1000)
+}
+
+$('unlock').onclick=()=>start($('code').value.trim());
+$('go').onclick=()=>{document.body.className=[$('lay').value,$('col').value].join(' ');window.print()};
+onafterprint=async()=>{
+ if(!sid)return;
+ await fetch(`/api/s/${sid}/printed`,{method:'POST'});
+ wipe('Sent to the printer. The document is gone from this page.')
+};
+const dim=on=>document.body.classList.toggle('dark',on);
+addEventListener('blur',()=>dim(true));
+addEventListener('focus',()=>dim(false));
+document.addEventListener('visibilitychange',()=>dim(document.hidden));
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('dragstart',e=>e.preventDefault());
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&'spcu'.includes(e.key.toLowerCase()))e.preventDefault()});
+addEventListener('keyup',e=>{if(e.key=='PrintScreen'){navigator.clipboard&&navigator.clipboard.writeText('');dim(true);setTimeout(()=>dim(false),1500)}});
+start();
+</script></body></html>

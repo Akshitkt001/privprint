@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: privprint
+    runtime: docker
+    plan: free
+    envVars:
+      - key: REDIS_URL
+        sync: false
+      - key: BASE_URL
+        sync: false

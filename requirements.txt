@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+redis
+pymupdf
+pyotp
+qrcode[pil]
+cryptography
+reportlab
+python-multipart

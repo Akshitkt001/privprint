@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2563eb"><title>PrivPrint</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#12151c;--mut:#667;--ac:#2563eb;--bd:#e2e5ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0f14;--card:#171b24;--tx:#e8eaf0;--mut:#99a;--bd:#262c3a}}
+body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:20px;margin:6px 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+select,input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
+button{font:inherit;padding:11px 16px;border-radius:10px;border:0;background:var(--ac);color:#fff;font-weight:600}
+button.red{background:#dc2626}button.ghost{background:var(--bd);color:var(--tx)}
+.row{display:flex;gap:8px;margin-top:10px}.row>*{flex:1}
+.code{font:700 30px ui-monospace,monospace;letter-spacing:4px;margin-top:8px}
+.ring{width:54px;height:54px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.st{color:var(--mut);font-size:13px;margin-top:4px}
+#tag{font-size:13px;margin:8px 0;color:#b45309}
+</style></head><body><main>
+<h1>PrivPrint</h1>
+<div class="card">
+ <label>Document (photo, image or PDF)</label>
+ <input id="f" type="file" accept="image/*,application/pdf">
+ <div id="tag"></div>
+ <label>Purpose</label>
+ <select id="mode"><option value="temp">Temporary print or share (auto destruct)</option><option value="official">Official submission (no auto delete, stamped)</option></select>
+ <label>Destroy after</label>
+ <select id="ttl"><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="86400">1 day</option></select>
+ <label>Code changes every</label>
+ <select id="rot"><option value="300">5 minutes</option><option value="600">10 minutes</option><option value="60">1 minute</option></select>
+ <label>Code length</label>
+ <select id="digits"><option value="6">6 digits</option><option value="8">8 digits</option></select>
+ <label>Prints allowed</label>
+ <select id="maxp"><option value="1">1 (then destroyed)</option><option value="2">2</option><option value="3">3</option></select>
+ <div class="row"><button id="go">Create and share</button></div>
+</div>
+<div id="list"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mine=()=>{try{return JSON.parse(localStorage.pp||'[]')}catch{return[]}};
+const keep=a=>{try{localStorage.pp=JSON.stringify(a)}catch{}};
+const call=(p,o={})=>fetch(p,o);
+
+$('#f').onchange=async e=>{
+ const f=e.target.files[0];
+ if(!f||!f.type.startsWith('image/'))return;
+ $('#tag').textContent='Checking for sensitive IDs...';
+ try{
+  await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+  const t=(await Tesseract.recognize(f,'eng')).data.text;
+  const hit=/\b\d{4}\s?\d{4}\s?\d{4}\b/.test(t)?'Aadhaar number':/\b[A-Z]{5}\d{4}[A-Z]\b/.test(t)?'PAN':/\b[A-Z]\d{7}\b/.test(t)?'passport number':/account\s*(no|number)|IFSC/i.test(t)?'bank details':'';
+  $('#tag').textContent=hit?`This looks like it has a ${hit}. Temporary mode is selected.`:'';
+  if(hit)$('#mode').value='temp'
+ }catch{$('#tag').textContent=''}
+};
+
+async function shareDoc(id,owner){
+ const r=await call(`/api/docs/${id}/launcher.pdf`,{headers:{'x-owner':owner}});
+ const file=new File([await r.blob()],'SecureDoc_Print.pdf',{type:'application/pdf'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{return await navigator.share({files:[file]})}catch{}}
+ const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(file),download:file.name});a.click()
+}
+
+$('#go').onclick=async()=>{
+ const f=$('#f').files[0];
+ if(!f)return alert('Pick a file or take a photo first');
+ const fd=new FormData();fd.append('file',f);
+ for(const k of ['ttl','mode','rot','digits'])fd.append(k,$('#'+k).value);
+ fd.append('max_prints',$('#maxp').value);
+ $('#go').disabled=true;
+ const r=await call('/api/docs',{method:'POST',body:fd});
+ $('#go').disabled=false;
+ if(!r.ok)return alert('Upload failed');
+ const j=await r.json(),a=mine();
+ a.unshift({id:j.id,owner:j.owner,name:f.name});keep(a);
+ await shareDoc(j.id,j.owner);draw()
+};
+
+$('#list').onclick=async e=>{
+ const d=e.target.dataset,a=mine();
+ if(d.r&&confirm('Kill this share everywhere right now?')){const it=a.find(x=>x.id==d.r);await call(`/api/docs/${d.r}/revoke`,{method:'POST',headers:{'x-owner':it.owner}});draw()}
+ if(d.s){const it=a.find(x=>x.id==d.s);shareDoc(it.id,it.owner)}
+ if(d.x){keep(a.filter(x=>x.id!=d.x));draw()}
+};
+
+async function draw(){
+ let html='';
+ for(const it of mine()){
+  const r=await call('/api/docs/'+it.id,{headers:{'x-owner':it.owner}});
+  if(!r.ok)continue;
+  const s=await r.json(),last=(s.events.at(-1)||['','sent'])[1];
+  const state=last.startsWith('printed')?`Printed (${last.slice(7)}x)`:{sent:'Sent',opened:'Opened',destroyed:'Destroyed',revoked:'Revoked',locked:'Locked after bad codes'}[last]||last;
+  const ring=`<svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--bd)" stroke-width="3"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--ac)" stroke-width="3" stroke-dasharray="${94.2*s.left/s.rot} 94.2" transform="rotate(-90 18 18)"/></svg>`;
+  html+=`<div class="card"><div class="top"><div><b>${esc(it.name)}</b><div class="st">${state}${s.alive&&s.ttl>0?` · expires in ${Math.ceil(s.ttl/60)} min`:''}</div></div>${s.alive?ring:''}</div>`+
+  (s.alive?`<div class="code">${s.code}</div><div class="row"><button class="ghost" data-s="${it.id}">Share PDF</button><button class="red" data-r="${it.id}">Revoke Now</button></div>`:`<div class="row"><button class="ghost" data-x="${it.id}">Remove</button></div>`)+`</div>`
+ }
+ $('#list').innerHTML=html
+}
+draw();setInterval(draw,3000);
+</script></main></body></html>
