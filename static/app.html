@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#2563eb"><title>PrivPrint</title>
+<script>window.API_BASE=''</script>
 <style>
 :root{--bg:#f6f7fb;--card:#fff;--tx:#12151c;--mut:#667;--ac:#2563eb;--bd:#e2e5ee}
 @media(prefers-color-scheme:dark){:root{--bg:#0d0f14;--card:#171b24;--tx:#e8eaf0;--mut:#99a;--bd:#262c3a}}
@@ -43,7 +44,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const mine=()=>{try{return JSON.parse(localStorage.pp||'[]')}catch{return[]}};
 const keep=a=>{try{localStorage.pp=JSON.stringify(a)}catch{}};
-const call=(p,o={})=>fetch(p,o);
+const call=(p,o={})=>fetch((window.API_BASE||'')+p,o);
 
 $('#f').onchange=async e=>{
  const f=e.target.files[0];
@@ -61,6 +62,12 @@ $('#f').onchange=async e=>{
 async function shareDoc(id,owner){
  const r=await call(`/api/docs/${id}/launcher.pdf`,{headers:{'x-owner':owner}});
  const file=new File([await r.blob()],'SecureDoc_Print.pdf',{type:'application/pdf'});
+ const C=window.Capacitor;
+ if(C&&C.isNativePlatform&&C.isNativePlatform()){
+  const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(fr.result.split(',')[1]);fr.readAsDataURL(file)});
+  const {uri}=await C.Plugins.Filesystem.writeFile({path:file.name,data:b64,directory:'CACHE'});
+  return C.Plugins.Share.share({files:[uri]})
+ }
  if(navigator.canShare&&navigator.canShare({files:[file]})){try{return await navigator.share({files:[file]})}catch{}}
  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(file),download:file.name});a.click()
 }

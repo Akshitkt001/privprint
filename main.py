@@ -2,6 +2,7 @@ import hashlib, io, os, secrets, shutil, time
 import fitz, pyotp, qrcode, redis
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from reportlab.lib.pagesizes import A4
@@ -13,6 +14,8 @@ BASE = os.environ["BASE_URL"].rstrip("/")
 DATA = os.environ.get("DATA_DIR", "/tmp/privprint")
 NOSTORE = {"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"}
 app = FastAPI(docs_url=None, redoc_url=None)
+app.add_middleware(CORSMiddleware, allow_origins=["https://localhost", "capacitor://localhost", "http://localhost"],
+                   allow_methods=["*"], allow_headers=["*"])
 
 H = lambda s: hashlib.sha256(s.encode()).hexdigest()
 alive = lambda did: R.exists(f"k:{did}") == 1
